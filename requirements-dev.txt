@@ -3,5 +3,5 @@
 
 ruff>=0.6.0
 coverage>=7.6.0
-mutmut>=2.5.0
+mutmut>=3.5.0
 pytest>=8.0.0
