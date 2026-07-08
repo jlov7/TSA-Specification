@@ -255,6 +255,56 @@ def test_advisory_validation():
             test_fail(f"Advisory: {advisory_file.name}", str(e))
 
 
+def test_signed_fixture_validation_and_verification():
+    """Test checked-in signed examples and test vectors validate and verify."""
+    log("\n=== Signed Fixture Validation Tests ===")
+
+    try:
+        from jsonschema import Draft202012Validator, FormatChecker
+        from tools.tsactl_core import verify_signature
+    except ImportError as e:
+        test_fail("Signed fixture imports", str(e))
+        return
+
+    schema_path = REPO_ROOT / "schema" / "tsa-v1.0.0.schema.json"
+    public_key = REPO_ROOT / "test-vectors" / "test-key_public.pem"
+    signed_files = [
+        REPO_ROOT / "examples" / "TSA-2025-0001-signed.tsa.json",
+        REPO_ROOT / "test-vectors" / "tv01-minimal.tsa-signed.json",
+    ]
+
+    try:
+        with open(schema_path) as f:
+            schema = json.load(f)
+        validator = Draft202012Validator(schema, format_checker=FormatChecker())
+    except Exception as e:
+        test_fail("Load signed fixture schema", str(e))
+        return
+
+    for signed_file in signed_files:
+        try:
+            with open(signed_file) as f:
+                signed = json.load(f)
+            errors = list(validator.iter_errors(signed))
+            if errors:
+                test_fail(
+                    f"Signed fixture valid: {signed_file.name}",
+                    f"{len(errors)} error(s): {errors[0].message}",
+                )
+            else:
+                test_pass(f"Signed fixture valid: {signed_file.name}")
+
+            if verify_signature(signed, str(public_key)):
+                test_pass(f"Signed fixture verifies: {signed_file.name}")
+            else:
+                test_fail(
+                    f"Signed fixture verifies: {signed_file.name}",
+                    "Verification returned False",
+                )
+        except Exception as e:
+            test_fail(f"Signed fixture: {signed_file.name}", str(e))
+
+
 def test_advisory_cve_format():
     """Test that CVE references use correct format."""
     log("\n=== Advisory CVE Format Tests ===")
@@ -745,14 +795,14 @@ def test_tsactl_error_branches():
     except TypeError:
         test_pass("Canonicalize unsupported type")
 
-    # compute_canonical_hash excludes signatures
-    doc = {"a": 1, "signature": {"value": "test"}}
+    # compute_canonical_hash excludes integrity metadata
+    doc = {"a": 1, "signature": {"value": "test"}, "canonical_hash": "sha256:bad"}
     hash_with_sig = tsactl.compute_canonical_hash(doc)
     hash_without_sig = tsactl.compute_canonical_hash({"a": 1})
     if hash_with_sig == hash_without_sig:
-        test_pass("Canonical hash excludes signature")
+        test_pass("Canonical hash excludes integrity metadata")
     else:
-        test_fail("Canonical hash excludes signature", "Signature affected hash")
+        test_fail("Canonical hash excludes integrity metadata", "Integrity metadata affected hash")
 
     # schema path missing
     original_exists = Path.exists
@@ -914,7 +964,7 @@ def test_tsactl_error_branches():
             test_pass("sign_document without crypto")
 
         try:
-            tsactl.verify_signature({"signature": {"algorithm": "Ed25519", "value": "a"}}, "x")
+            tsactl.verify_signature({"signature": {"algorithm": "EdDSA", "value": "a"}}, "x")
             test_fail("verify_signature without crypto", "Expected RuntimeError")
         except RuntimeError:
             test_pass("verify_signature without crypto")
@@ -988,21 +1038,21 @@ def test_tsactl_error_branches():
                 else:
                     test_fail("verify_signature RS256 invalid", "Expected False")
 
-                # Ed25519 with RSA key mismatch
+                # EdDSA with RSA key mismatch
                 ed_with_rsa = dict(base_doc)
                 ed_with_rsa["signature"] = {
-                    "algorithm": "Ed25519",
+                    "algorithm": "EdDSA",
                     "key_id": "test:ed",
                     "value": base64.b64encode(rsa_sig).decode("ascii"),
                 }
                 try:
                     tsactl.verify_signature(ed_with_rsa, rsa_pub_path)
-                    test_fail("verify_signature Ed25519 key mismatch", "Expected ValueError")
+                    test_fail("verify_signature EdDSA key mismatch", "Expected ValueError")
                 except ValueError as exc:
                     if str(exc) == "Public key is not Ed25519":
-                        test_pass("verify_signature Ed25519 key mismatch")
+                        test_pass("verify_signature EdDSA key mismatch")
                     else:
-                        test_fail("verify_signature Ed25519 key mismatch", str(exc))
+                        test_fail("verify_signature EdDSA key mismatch", str(exc))
 
                 ec256_private = ec.generate_private_key(ec.SECP256R1())
                 ec256_public = ec256_private.public_key()
@@ -1134,13 +1184,13 @@ def test_tsactl_error_branches():
             es384_priv, _ = tsactl.generate_keys(os.path.join(tmpdir, "ec384"), algorithm="ES384")
 
             try:
-                tsactl.sign_document(base_doc, rsa_priv, "test:key", algorithm="Ed25519")
-                test_fail("sign_document ed25519 mismatch", "Expected ValueError")
+                tsactl.sign_document(base_doc, rsa_priv, "test:key", algorithm="EdDSA")
+                test_fail("sign_document EdDSA mismatch", "Expected ValueError")
             except ValueError as exc:
                 if str(exc) == "Private key is not Ed25519":
-                    test_pass("sign_document ed25519 mismatch")
+                    test_pass("sign_document EdDSA mismatch")
                 else:
-                    test_fail("sign_document ed25519 mismatch", str(exc))
+                    test_fail("sign_document EdDSA mismatch", str(exc))
 
             try:
                 tsactl.sign_document(base_doc, ed_priv, "test:key", algorithm="RS256")
@@ -1255,7 +1305,7 @@ def test_tsactl_error_branches():
                     key_file="missing",
                     key_id="x",
                     output=None,
-                    algorithm="Ed25519",
+                    algorithm="EdDSA",
                 )
             )
             == 1
@@ -1268,7 +1318,7 @@ def test_tsactl_error_branches():
         else:
             test_fail("cmd_verify without crypto", "Expected return 1")
         if (
-            tsactl_cli.cmd_generate_keys(Args(prefix="missing", algorithm="Ed25519", rsa_bits=2048))
+            tsactl_cli.cmd_generate_keys(Args(prefix="missing", algorithm="EdDSA", rsa_bits=2048))
             == 1
         ):
             test_pass("cmd_generate_keys without crypto")
@@ -1282,7 +1332,7 @@ def test_tsactl_error_branches():
     tsactl.verify_signature = lambda *_args, **_kwargs: (_ for _ in ()).throw(Exception("boom"))
     try:
         with tempfile.NamedTemporaryFile(mode="w", delete=False) as tmp:
-            tmp.write(json.dumps({"signature": {"algorithm": "Ed25519", "value": "AA=="}}))
+            tmp.write(json.dumps({"signature": {"algorithm": "EdDSA", "value": "AA=="}}))
         if tsactl_cli.cmd_verify(Args(tsa_file=tmp.name, pub_key="missing")) == 1:
             test_pass("cmd_verify exception")
         else:
@@ -3119,6 +3169,9 @@ def test_cli_e2e():
     tsactl = "tools.tsactl"
     build_feed = "tools.build_feed"
     osv_converter = "tools.osv_converter"
+    tsactl_script = REPO_ROOT / "tools" / "tsactl.py"
+    build_feed_script = REPO_ROOT / "tools" / "build_feed.py"
+    osv_converter_script = REPO_ROOT / "tools" / "osv_converter.py"
 
     advisory = REPO_ROOT / "advisories" / "TSA-2025-0001-mcp-remote-rce.tsa.json"
     inventory = REPO_ROOT / "test-vectors" / "sample-inventory.json"
@@ -3134,6 +3187,17 @@ def test_cli_e2e():
         test_pass("tsactl validate (valid)")
     else:
         test_fail("tsactl validate (valid)", result.stderr.strip() or result.stdout.strip())
+
+    result = subprocess.run(
+        [python, str(tsactl_script), "validate", str(advisory)],
+        capture_output=True,
+        text=True,
+        cwd=str(REPO_ROOT),
+    )
+    if result.returncode == 0:
+        test_pass("tsactl direct validate")
+    else:
+        test_fail("tsactl direct validate", result.stderr.strip() or result.stdout.strip())
 
     with tempfile.TemporaryDirectory() as tmpdir:
         invalid_path = Path(tmpdir) / "invalid.json"
@@ -3238,6 +3302,24 @@ def test_cli_e2e():
         else:
             test_fail("build_feed CLI", result.stderr.strip() or result.stdout.strip())
 
+        direct_feed_path = Path(tmpdir) / "direct-feed.json"
+        result = subprocess.run(
+            [
+                python,
+                str(build_feed_script),
+                "advisories",
+                "--output",
+                str(direct_feed_path),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        if result.returncode == 0 and direct_feed_path.exists():
+            test_pass("build_feed direct CLI")
+        else:
+            test_fail("build_feed direct CLI", result.stderr.strip() or result.stdout.strip())
+
         osv_path = Path(tmpdir) / "out.osv.json"
         result = subprocess.run(
             [
@@ -3257,6 +3339,25 @@ def test_cli_e2e():
             test_pass("osv_converter CLI")
         else:
             test_fail("osv_converter CLI", result.stderr.strip() or result.stdout.strip())
+
+        direct_osv_path = Path(tmpdir) / "direct.osv.json"
+        result = subprocess.run(
+            [
+                python,
+                str(osv_converter_script),
+                "tsa-to-osv",
+                str(advisory),
+                "--output",
+                str(direct_osv_path),
+            ],
+            capture_output=True,
+            text=True,
+            cwd=str(REPO_ROOT),
+        )
+        if result.returncode == 0 and direct_osv_path.exists():
+            test_pass("osv_converter direct CLI")
+        else:
+            test_fail("osv_converter direct CLI", result.stderr.strip() or result.stdout.strip())
 
         osv_input = Path(tmpdir) / "in.osv.json"
         osv_input.write_text(
@@ -5298,7 +5399,7 @@ def test_registry_core_direct_checks():
                 registry_missing_key = core.TSARegistry(require_signatures=True)
                 registry_missing_key.trust_anchors["sig:key1"] = anchor_full
                 missing_key = json.loads(json.dumps(advisory))
-                missing_key["signature"] = {"algorithm": "Ed25519", "value": "AA=="}
+                missing_key["signature"] = {"algorithm": "EdDSA", "value": "AA=="}
                 registry_missing_key.add_advisory(missing_key)
                 result_missing_key = registry_missing_key.check_package("demo", "0.1.0", "npm")
                 expected_missing = "[WARN instead of BLOCK - missing key_id] Block demo"
@@ -5313,7 +5414,7 @@ def test_registry_core_direct_checks():
                 registry_unknown = core.TSARegistry(require_signatures=True)
                 unknown_sig = json.loads(json.dumps(advisory))
                 unknown_sig["signature"] = {
-                    "algorithm": "Ed25519",
+                    "algorithm": "EdDSA",
                     "key_id": "unknown",
                     "value": "AA==",
                 }
@@ -5483,6 +5584,7 @@ def run_all(verbose: bool = False):
         test_schema_validity()
         test_schema_strictness()
         test_advisory_validation()
+        test_signed_fixture_validation_and_verification()
         test_advisory_cve_format()
         test_feed_validation()
         test_feed_hash_integrity()

@@ -225,12 +225,15 @@ def test_sign_document_details_and_changes():
         signed_a = tsactl_core.sign_document(doc_a, priv_path, "test:key")
         signed_b = tsactl_core.sign_document(doc_b, priv_path, "test:key")
 
-        assert signed_a["signature"]["algorithm"] == "Ed25519"
+        assert signed_a["signature"]["algorithm"] == "EdDSA"
         assert signed_a["signature"]["key_id"] == "test:key"
         assert signed_a["signature"]["value"]
         assert signed_a["signature"]["value"] != signed_b["signature"]["value"]
         assert "timestamp" in signed_a["signature"]
         assert tsactl_core.verify_signature(signed_a, pub_path) is True
+        legacy_label = json.loads(json.dumps(signed_a))
+        legacy_label["signature"]["algorithm"] = "Ed25519"
+        assert tsactl_core.verify_signature(legacy_label, pub_path) is True
 
         tampered = json.loads(json.dumps(signed_a))
         tampered["id"] = "TSA-TEST-TAMPER"
@@ -1403,7 +1406,7 @@ def test_sign_document_overwrites_existing_signature():
             "tsa_version": "1.0.0",
             "id": "TSA-TEST-OVERWRITE",
             "signature": {
-                "algorithm": "Ed25519",
+                "algorithm": "EdDSA",
                 "key_id": "old",
                 "value": "AA==",
                 "timestamp": "2025-01-01T00:00:00Z",
@@ -2177,7 +2180,7 @@ def test_sign_document_signature_fields_with_stub(monkeypatch, tmp_path):
     key_path.write_bytes(b"key")
     signed = tsactl_core.sign_document({"id": "TSA-TEST"}, str(key_path), "key-1")
     signature = signed["signature"]
-    assert signature["algorithm"] == "Ed25519"
+    assert signature["algorithm"] == "EdDSA"
     assert signature["key_id"] == "key-1"
     assert signature["value"] == base64.b64encode(b"sig").decode("ascii")
     assert signature["timestamp"].endswith("Z")

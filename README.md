@@ -52,8 +52,9 @@ primitives missing from traditional formats—semantic drift, capability abuse, 
 execution context, and TBOM content hash binding—so that advisories describe the real
 attack surface of tools used by AI agents.
 
-TSA’s trust model is simple and practical: advisories can be signed with modern
-algorithms (Ed25519/ES256/ES384/RS256), and consumers can enforce BLOCK actions only
+TSA’s trust model is simple and practical: advisories can be signed with approved
+algorithms (EdDSA with Ed25519 recommended; ES256, ES384, and RS256 also supported),
+and consumers can enforce BLOCK actions only
 when signatures match trusted publisher keys. Every advisory is canonicalized (RFC 8785)
 to guarantee deterministic hashing, enabling reliable integrity checks and reproducible
 signing across environments.
@@ -126,7 +127,7 @@ Core fields include:
 - **Impact:** `severity`, `impact_statement`, `references`
 - **Affected tools:** `affected[]` with version range semantics
 - **Enforcement:** `actions[]` (BLOCK/WARN/UPDATE/INVESTIGATE/REVOKE)
-- **Integrity:** `signature` (Ed25519/ES256/ES384/RS256)
+- **Integrity:** `signature` (EdDSA with Ed25519 recommended; ES256, ES384, RS256)
 
 ### Feed JSON (Fast Sync)
 A TSA feed is a lightweight index of advisories, each with:
@@ -186,8 +187,8 @@ python3 tools/tsactl.py match advisories/TSA-2025-0001-mcp-remote-rce.tsa.json t
 ### Sign and Verify
 
 ```bash
-# Generate keys (Ed25519/ES256/ES384/RS256)
-python3 tools/tsactl.py generate-keys my-org --algorithm Ed25519
+# Generate keys (EdDSA/ES256/ES384/RS256)
+python3 tools/tsactl.py generate-keys my-org --algorithm EdDSA
 
 # Sign (auto-detects algorithm from key)
 python3 tools/tsactl.py sign advisory.tsa.json my-org_private.pem --key-id "my-org:key1"
@@ -195,6 +196,10 @@ python3 tools/tsactl.py sign advisory.tsa.json my-org_private.pem --key-id "my-o
 # Verify
 python3 tools/tsactl.py verify advisory-signed.tsa.json my-org_public.pem
 ```
+
+Signed examples and test vectors use the schema-conformant `EdDSA` algorithm label.
+The verifier remains backward compatible with the legacy `Ed25519` label for older
+external artifacts.
 
 ### Registry Integration (Minimal Example)
 
@@ -361,7 +366,7 @@ Apache-2.0
 
 ---
 
-Author: MCP Security Working Group
+Author: Jason M. Lovell (ORCID: 0009-0001-6300-9155)
 Specification Version: 1.0.0
 Last Updated: 2026-02-10
 Zenodo DOI: 10.5281/zenodo.18599478

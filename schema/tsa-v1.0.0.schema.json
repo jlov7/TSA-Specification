@@ -275,7 +275,7 @@
       "required": ["algorithm", "key_id", "value"],
       "additionalProperties": false,
       "properties": {
-        "algorithm": { "type": "string", "enum": ["Ed25519", "ES256", "ES384", "RS256"] },
+        "algorithm": { "type": "string", "enum": ["EdDSA", "ES256", "ES384", "RS256"] },
         "key_id": { "type": "string" },
         "value": { "type": "string", "pattern": "^[A-Za-z0-9+/=]+$" },
         "timestamp": { "type": "string", "format": "date-time" }

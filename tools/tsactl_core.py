@@ -12,10 +12,10 @@ Usage:
     tsactl validate <tsa_file>           Validate against JSON Schema + semantics
     tsactl canonicalize <tsa_file>       Output canonical form (RFC 8785)
     tsactl hash <tsa_file>               Compute canonical hash
-    tsactl sign <tsa_file> <key_file>    Sign a TSA document (Ed25519/ES256/ES384/RS256)
+    tsactl sign <tsa_file> <key_file>    Sign a TSA document (EdDSA/ES256/ES384/RS256)
     tsactl verify <tsa_file> <pub_key>   Verify TSA signature
     tsactl match <tsa_file> <inventory>  Match advisory against tool inventory
-    tsactl generate-keys <prefix>        Generate signing key pair (Ed25519/ES256/ES384/RS256)
+    tsactl generate-keys <prefix>        Generate signing key pair (EdDSA/ES256/ES384/RS256)
 
 Version: 1.0.0
 License: Apache-2.0
@@ -57,6 +57,19 @@ try:
     CRYPTO_AVAILABLE = True
 except ImportError:
     CRYPTO_AVAILABLE = False
+
+
+APPROVED_SIGNATURE_ALGORITHMS = ("EdDSA", "ES256", "ES384", "RS256")
+LEGACY_SIGNATURE_ALGORITHM_ALIASES = {"Ed25519": "EdDSA"}
+CANONICAL_PAYLOAD_EXCLUDED_FIELDS = {"signature", "canonical_hash"}
+
+
+def _normalize_signature_algorithm(algorithm: Optional[str]) -> Optional[str]:
+    return LEGACY_SIGNATURE_ALGORITHM_ALIASES.get(algorithm, algorithm)
+
+
+def _canonical_payload(tsa_doc: Dict) -> Dict:
+    return {k: v for k, v in tsa_doc.items() if k not in CANONICAL_PAYLOAD_EXCLUDED_FIELDS}
 
 
 # =============================================================================
@@ -118,9 +131,7 @@ def canonicalize(obj: Any) -> str:
 
 def compute_canonical_hash(tsa_doc: Dict, exclude_signature: bool = True) -> str:
     """Compute SHA-256 hash of canonical form."""
-    doc_copy = dict(tsa_doc)
-    if exclude_signature and "signature" in doc_copy:
-        del doc_copy["signature"]
+    doc_copy = _canonical_payload(tsa_doc) if exclude_signature else dict(tsa_doc)
     canonical = canonicalize(doc_copy)
     return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()  # pragma: no mutate
 
@@ -345,14 +356,15 @@ def validate_tsa(tsa_doc: Dict) -> ValidationResult:
 # =============================================================================
 
 
-def generate_keys(prefix: str, algorithm: str = "Ed25519", rsa_bits: int = 2048) -> Tuple[str, str]:
+def generate_keys(prefix: str, algorithm: str = "EdDSA", rsa_bits: int = 2048) -> Tuple[str, str]:
     """Generate a key pair for the requested signature algorithm."""
     if not CRYPTO_AVAILABLE:
         raise RuntimeError(
             "cryptography library not available - install with: pip install cryptography"
         )
 
-    if algorithm == "Ed25519":
+    algorithm = _normalize_signature_algorithm(algorithm)
+    if algorithm == "EdDSA":
         private_key = Ed25519PrivateKey.generate()
     elif algorithm == "RS256":
         private_key = rsa.generate_private_key(public_exponent=65537, key_size=rsa_bits)
@@ -390,7 +402,7 @@ def generate_keys(prefix: str, algorithm: str = "Ed25519", rsa_bits: int = 2048)
 def _detect_signing_algorithm(private_key: object) -> str:
     """Infer signature algorithm from a loaded private key."""
     if isinstance(private_key, Ed25519PrivateKey):
-        return "Ed25519"
+        return "EdDSA"
     if isinstance(private_key, rsa.RSAPrivateKey):
         return "RS256"
     if isinstance(private_key, ec.EllipticCurvePrivateKey):
@@ -414,13 +426,15 @@ def sign_document(
 
     if not algorithm or algorithm == "auto":
         algorithm = _detect_signing_algorithm(private_key)
+    else:
+        algorithm = _normalize_signature_algorithm(algorithm)
 
-    # Remove existing signature
-    doc_copy = {k: v for k, v in tsa_doc.items() if k != "signature"}
+    # Remove integrity metadata before canonicalization.
+    doc_copy = _canonical_payload(tsa_doc)
 
     # Canonicalize and sign
     canonical = canonicalize(doc_copy).encode("utf-8")  # pragma: no mutate
-    if algorithm == "Ed25519":
+    if algorithm == "EdDSA":
         if not isinstance(private_key, Ed25519PrivateKey):
             raise ValueError("Private key is not Ed25519")
         signature = private_key.sign(canonical)
@@ -463,20 +477,21 @@ def verify_signature(tsa_doc: Dict, public_key_path: str) -> bool:
     if not signature_info:
         raise ValueError("Document has no signature")
 
-    algorithm = signature_info.get("algorithm")
-    if algorithm not in ("Ed25519", "ES256", "ES384", "RS256"):
-        raise ValueError(f"Unsupported algorithm: {algorithm}")
+    declared_algorithm = signature_info.get("algorithm")
+    algorithm = _normalize_signature_algorithm(declared_algorithm)
+    if algorithm not in APPROVED_SIGNATURE_ALGORITHMS:
+        raise ValueError(f"Unsupported algorithm: {declared_algorithm}")
 
     with open(public_key_path, "rb") as f:
         public_key = serialization.load_pem_public_key(f.read())
 
-    # Remove signature and canonicalize
-    doc_copy = {k: v for k, v in tsa_doc.items() if k != "signature"}
+    # Remove integrity metadata before canonicalization.
+    doc_copy = _canonical_payload(tsa_doc)
     canonical = canonicalize(doc_copy).encode("utf-8")  # pragma: no mutate
 
     # Verify
     signature = base64.b64decode(signature_info["value"])
-    if algorithm == "Ed25519":
+    if algorithm == "EdDSA":
         if not isinstance(public_key, Ed25519PublicKey):
             raise ValueError("Public key is not Ed25519")
         try:

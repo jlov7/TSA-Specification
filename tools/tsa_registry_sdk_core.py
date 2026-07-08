@@ -55,6 +55,19 @@ except ImportError:
     CRYPTO_AVAILABLE = False
 
 
+APPROVED_SIGNATURE_ALGORITHMS = ("EdDSA", "ES256", "ES384", "RS256")
+LEGACY_SIGNATURE_ALGORITHM_ALIASES = {"Ed25519": "EdDSA"}
+CANONICAL_PAYLOAD_EXCLUDED_FIELDS = {"signature", "canonical_hash"}
+
+
+def _normalize_signature_algorithm(algorithm: Optional[str]) -> Optional[str]:
+    return LEGACY_SIGNATURE_ALGORITHM_ALIASES.get(algorithm, algorithm)
+
+
+def _canonical_payload(advisory: Dict) -> Dict:
+    return {k: v for k, v in advisory.items() if k not in CANONICAL_PAYLOAD_EXCLUDED_FIELDS}
+
+
 def _normalize_version(value: str) -> str:
     value = value.strip()
     return value[1:] if value.lower().startswith("v") else value
@@ -149,7 +162,7 @@ except ImportError:
             raise TypeError(f"Cannot canonicalize: {type(obj)}")
 
         def compute_canonical_hash(doc: Dict, exclude_signature: bool = True) -> str:
-            d = {k: v for k, v in doc.items() if not (exclude_signature and k == "signature")}
+            d = _canonical_payload(doc) if exclude_signature else dict(doc)
             return "sha256:" + hashlib.sha256(canonicalize(d).encode("utf-8")).hexdigest()
 
 
@@ -261,9 +274,10 @@ class TSARegistry:
             return False, "unsigned"
         if not CRYPTO_AVAILABLE:
             return False, "cryptography not available"
-        algorithm = signature.get("algorithm")
-        if algorithm not in ("Ed25519", "ES256", "ES384", "RS256"):
-            return False, f"unsupported algorithm: {algorithm}"
+        declared_algorithm = signature.get("algorithm")
+        algorithm = _normalize_signature_algorithm(declared_algorithm)
+        if algorithm not in APPROVED_SIGNATURE_ALGORITHMS:
+            return False, f"unsupported algorithm: {declared_algorithm}"
         if signature.get("key_id") != anchor.key_id:
             return False, "key_id mismatch"
         value = signature.get("value")
@@ -280,10 +294,10 @@ class TSARegistry:
         except (binascii.Error, ValueError):
             return False, "invalid signature encoding"
 
-        doc_copy = {k: v for k, v in advisory.items() if k != "signature"}
+        doc_copy = _canonical_payload(advisory)
         canonical = canonicalize(doc_copy).encode("utf-8")  # pragma: no mutate
         try:
-            if algorithm == "Ed25519":
+            if algorithm == "EdDSA":
                 if not isinstance(public_key, Ed25519PublicKey):
                     return False, "invalid public key: expected Ed25519"
                 public_key.verify(signature_bytes, canonical)

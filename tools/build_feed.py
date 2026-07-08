@@ -11,7 +11,13 @@ import json
 import sys
 from pathlib import Path
 
-import tools.build_feed_core as _core
+try:
+    import tools.build_feed_core as _core
+except ModuleNotFoundError as exc:
+    if exc.name != "tools":
+        raise
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import tools.build_feed_core as _core
 
 
 def __getattr__(name: str):

@@ -262,7 +262,7 @@ Reference types: `CVE`, `ADVISORY`, `ARTICLE`, `FIX`, `REPORT`, `WEB`, `OTHER`.
 ```json
 {
   "signature": {
-    "algorithm": "Ed25519",
+    "algorithm": "EdDSA",
     "key_id": "mcp-security-wg:prod-2025",
     "value": "base64-encoded-signature",
     "timestamp": "2025-01-15T12:00:00Z"
@@ -270,7 +270,14 @@ Reference types: `CVE`, `ADVISORY`, `ARTICLE`, `FIX`, `REPORT`, `WEB`, `OTHER`.
 }
 ```
 
-Signatures are computed over the canonical JSON form (RFC 8785) of the document with the `signature` field removed.
+The `algorithm` field MUST be one of the following JOSE algorithm identifiers:
+
+- `EdDSA` with Ed25519 (RECOMMENDED for new implementations)
+- `ES256` (ECDSA with P-256 and SHA-256)
+- `ES384` (ECDSA with P-384 and SHA-384)
+- `RS256` (RSASSA-PKCS1-v1_5 with SHA-256)
+
+Ed25519 denotes the curve/key type; `EdDSA` is the JOSE algorithm identifier per RFC 8037. Signatures are computed over the RFC 8785 canonical byte sequence of the canonical payload: the advisory with `signature` and `canonical_hash` fields removed. The `canonical_hash` field is always SHA-256 and MUST NOT be conflated with the signature algorithm's internal hash.
 
 ## 4. Feed Format
 
@@ -329,7 +336,7 @@ TSA implements a publisher-based trust model:
 
 ### 6.2 Advisory Authenticity
 
-- Publishers SHOULD sign all advisories with Ed25519 or ECDSA
+- Publishers SHOULD sign all advisories with an approved algorithm (`EdDSA` recommended; `ES256`, `ES384`, and `RS256` also supported)
 - Consumers SHOULD verify signatures before enforcing BLOCK actions
 - Key rotation SHOULD use the `REVOKE` action type
 
@@ -346,7 +353,7 @@ TSA implements a publisher-based trust model:
 - MUST generate valid JSON conforming to the schema
 - MUST include all required fields
 - SHOULD include CVSS scores from authoritative sources
-- SHOULD sign advisories with Ed25519
+- SHOULD sign advisories with an approved algorithm (`EdDSA` recommended; `ES256`, `ES384`, and `RS256` also supported)
 
 ### 7.2 Consumers (Registries, Hosts, Gateways)
 

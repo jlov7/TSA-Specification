@@ -124,7 +124,7 @@ TSA advisories specify what registries should do:
 
 ## Signature Verification (Recommended for Production)
 
-For high-security deployments, verify advisory signatures (Ed25519/ES256/ES384/RS256):
+For high-security deployments, verify advisory signatures (EdDSA with Ed25519 recommended; ES256, ES384, and RS256 supported):
 
 ```python
 registry = TSARegistry(

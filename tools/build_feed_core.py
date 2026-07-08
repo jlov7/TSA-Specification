@@ -66,7 +66,12 @@ except ImportError:
             raise TypeError(f"Cannot canonicalize: {type(obj)}")
 
         def compute_canonical_hash(doc, exclude_signature=True):
-            d = {k: v for k, v in doc.items() if not (exclude_signature and k == "signature")}
+            excluded = {"signature", "canonical_hash"}
+            d = (
+                {k: v for k, v in doc.items() if k not in excluded}
+                if exclude_signature
+                else dict(doc)
+            )
             return "sha256:" + hashlib.sha256(canonicalize(d).encode("utf-8")).hexdigest()
 
 

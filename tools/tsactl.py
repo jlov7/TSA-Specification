@@ -9,8 +9,15 @@ Core logic lives in tools/tsactl_core.py.
 import argparse
 import json
 import sys
+from pathlib import Path
 
-import tools.tsactl_core as _core
+try:
+    import tools.tsactl_core as _core
+except ModuleNotFoundError as exc:
+    if exc.name != "tools":
+        raise
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import tools.tsactl_core as _core
 
 BANNER = (
     " _______  _____   ___\n"
@@ -182,7 +189,7 @@ Examples:
 
     # sign
     sign_parser = subparsers.add_parser(
-        "sign", help="Sign TSA document (auto/Ed25519/ES256/ES384/RS256)"
+        "sign", help="Sign TSA document (auto/EdDSA/ES256/ES384/RS256)"
     )
     sign_parser.add_argument("tsa_file", help="TSA JSON file")
     sign_parser.add_argument("key_file", help="Private key file")
@@ -190,7 +197,7 @@ Examples:
     sign_parser.add_argument(
         "--algorithm",
         default="auto",
-        choices=["auto", "Ed25519", "ES256", "ES384", "RS256"],
+        choices=["auto", "EdDSA", "ES256", "ES384", "RS256"],
         help="Signature algorithm (default: auto-detect from key)",
     )
     sign_parser.add_argument("--output", help="Output file for signed document")
@@ -198,7 +205,7 @@ Examples:
 
     # verify
     verify_parser = subparsers.add_parser(
-        "verify", help="Verify signature (Ed25519/ES256/ES384/RS256)"
+        "verify", help="Verify signature (EdDSA/ES256/ES384/RS256)"
     )
     verify_parser.add_argument("tsa_file", help="TSA JSON file")
     verify_parser.add_argument("pub_key", help="Public key file")
@@ -212,14 +219,14 @@ Examples:
 
     # generate-keys
     gen_parser = subparsers.add_parser(
-        "generate-keys", help="Generate key pair for Ed25519/ES256/ES384/RS256"
+        "generate-keys", help="Generate key pair for EdDSA/ES256/ES384/RS256"
     )
     gen_parser.add_argument("prefix", help="Output filename prefix")
     gen_parser.add_argument(
         "--algorithm",
-        default="Ed25519",
-        choices=["Ed25519", "ES256", "ES384", "RS256"],
-        help="Key algorithm (default: Ed25519)",
+        default="EdDSA",
+        choices=["EdDSA", "ES256", "ES384", "RS256"],
+        help="Key algorithm (default: EdDSA with Ed25519 key type)",
     )
     gen_parser.add_argument(
         "--rsa-bits",

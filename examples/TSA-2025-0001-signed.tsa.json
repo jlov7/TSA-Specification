@@ -105,9 +105,9 @@
     }
   ],
   "signature": {
-    "algorithm": "Ed25519",
+    "algorithm": "EdDSA",
     "key_id": "test:demo-key",
     "value": "gFXZkiG9KRzU6ghnRjEu/lfxOkIvSw4+y1/YbkoI226b9KHBgNIOwhAUZCpgFgGMFnnYfvAfHa+NN3XHf8vSBw==",
-    "timestamp": "2026-01-16T13:57:50.577206Z"
+    "timestamp": "2026-07-08T16:59:56.942844Z"
   }
 }
